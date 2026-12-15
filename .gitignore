@@ -218,3 +218,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+#extras
+data/
+.env
+*.tmp
+.DS_Store
