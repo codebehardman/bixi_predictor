@@ -42,5 +42,11 @@ CREATE TABLE IF NOT EXISTS loaded_files (
   row_count  INTEGER NOT NULL
 );
 
--- TODO(you, Phase 1.6): station mapping table (trip-file station name/coords -> GBFS station_id).
+-- Phase 1.6: trip files name stations, the live feed numbers them. This links the two.
+-- station_id is NULL when nothing matches, so unmatched trips can be counted instead of vanishing.
+CREATE TABLE IF NOT EXISTS station_map (
+  trip_name   TEXT PRIMARY KEY,
+  station_id  TEXT REFERENCES stations (station_id)
+);
+
 -- TODO(you, Phase 1.8): add the started_at index only AFTER recording the "before" EXPLAIN ANALYZE.

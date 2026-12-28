@@ -1,8 +1,12 @@
 """Phase 2.1: load gzip snapshots into station_status, idempotently.
 
 Run:  python -m ingest.load_snapshots [--dir data/snapshots]
-Already-loaded files are skipped via the loaded_files table; rows use
+
+Already-loaded files are skipped via the loaded_files table, and rows use
 ON CONFLICT DO NOTHING, so running it twice adds zero rows.
+
+A station that has not changed repeats the same last_reported in many snapshots,
+so most rows are duplicates and only the first copy is kept.
 """
 
 from __future__ import annotations
@@ -12,32 +16,49 @@ import gzip
 import json
 import pathlib
 
+import psycopg
+
 from ingest.clean import snapshot_rows
 from ingest.db import connect
 
-INSERT = """
-INSERT INTO station_status
-  (station_id, reported_at, bikes_available, ebikes_available, docks_available, is_renting)
-VALUES (%s, %s, %s, %s, %s, %s)
-ON CONFLICT DO NOTHING
-"""
+BATCH_FILES = 500
+COLUMNS = "station_id, reported_at, bikes_available, ebikes_available, docks_available, is_renting"
+
+
+def load_batch(conn: psycopg.Connection, paths: list[pathlib.Path]) -> int:
+    """Load some files in one transaction. Return the number of new rows."""
+    rows: dict[tuple, tuple] = {}  # (station_id, reported_at) -> row, drops repeats before they reach the database
+    counts = []
+    for path in paths:
+        with gzip.open(path, "rt") as f:
+            file_rows = snapshot_rows(json.load(f))
+        for row in file_rows:
+            rows.setdefault(row[:2], row)
+        counts.append((path.name, len(file_rows)))
+
+    # The rows and their loaded_files records commit together, or not at all.
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE incoming (LIKE station_status) ON COMMIT DROP")
+        with cur.copy(f"COPY incoming ({COLUMNS}) FROM STDIN") as copy:
+            for row in rows.values():
+                copy.write_row(row)
+        cur.execute(f"INSERT INTO station_status ({COLUMNS}) SELECT {COLUMNS} FROM incoming ON CONFLICT DO NOTHING")
+        added = cur.rowcount
+        cur.executemany("INSERT INTO loaded_files (file_name, row_count) VALUES (%s, %s)", counts)
+    return added
 
 
 def load_dir(snap_dir: pathlib.Path) -> int:
-    files = sorted(snap_dir.glob("*.json.gz"))
+    """Load every file not loaded before. Return the number of new rows."""
     total = 0
     with connect() as conn:
+        conn.autocommit = True  # so each batch commits by itself, and a stopped run keeps its progress
         done = {r[0] for r in conn.execute("SELECT file_name FROM loaded_files")}
-        for path in files:
-            if path.name in done:
-                continue
-            with gzip.open(path, "rt") as f:
-                rows = snapshot_rows(json.load(f))
-            with conn.transaction():  # file + its bookkeeping row commit together
-                with conn.cursor() as cur:
-                    cur.executemany(INSERT, rows)
-                conn.execute("INSERT INTO loaded_files (file_name, row_count) VALUES (%s, %s)", (path.name, len(rows)))
-            total += len(rows)
+        todo = [p for p in sorted(snap_dir.glob("*.json.gz")) if p.name not in done]
+        for i in range(0, len(todo), BATCH_FILES):
+            batch = todo[i : i + BATCH_FILES]
+            total += load_batch(conn, batch)
+            print(f"{i + len(batch)}/{len(todo)} files, {total:,} new rows", flush=True)
     return total
 
 
@@ -45,7 +66,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default="data/snapshots", type=pathlib.Path)
     args = ap.parse_args()
-    print(f"rows attempted: {load_dir(args.dir)}")
+    print(f"new rows: {load_dir(args.dir):,}")
 
 
 if __name__ == "__main__":
