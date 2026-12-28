@@ -1,0 +1,41 @@
+database,setup,test,unit,median,p95,runs
+Redis,one hash per station,Q1,ms,14.903,38.715,20
+InfluxDB,default,Q5,s,4.581,5.665,3
+InfluxDB,default,Q1,ms,134.136,190.224,20
+InfluxDB,default,Q2,ms,10.226,41.381,20
+InfluxDB,default,Q3,ms,405.183,586.634,20
+InfluxDB,default,"reports, size",MB,85.406,85.406,1
+Postgres,no index,Q5,s,0.94,1.117,3
+Postgres,B-tree index,Q5,s,3.522,3.543,3
+Postgres,no index,Q1,ms,6999.065,7236.098,20
+Postgres,no index,Q2,ms,113.964,155.126,20
+Postgres,no index,Q3,ms,957.218,1250.22,20
+Postgres,no index,Q4,ms,307.397,361.521,20
+Postgres,no index,"reports, size",MB,327.803,327.803,1
+Postgres,BRIN index,Q1,ms,7244.524,7674.417,20
+Postgres,BRIN index,Q2,ms,16.089,23.147,20
+Postgres,BRIN index,Q3,ms,504.958,615.214,20
+Postgres,BRIN index,Q4,ms,308.042,392.382,20
+Postgres,BRIN index,"reports, size",MB,327.754,327.754,1
+Postgres,B-tree index,Q1,ms,8.361,12.886,20
+Postgres,B-tree index,Q2,ms,2.096,2.832,20
+Postgres,B-tree index,Q3,ms,1192.786,1347.745,20
+Postgres,B-tree index,Q4,ms,325.001,455.677,20
+Postgres,B-tree index,"reports, size",MB,499.253,499.253,1
+Postgres,materialized view,Q3,ms,210.705,299.847,20
+Postgres,materialized view,refresh,s,6.493,6.642,3
+Postgres,materialized view,"view, size",MB,72.27,72.27,1
+TimescaleDB,hypertable,Q5,s,3.257,3.296,3
+TimescaleDB,hypertable,Q1,ms,17.408,23.335,20
+TimescaleDB,hypertable,Q2,ms,1.797,4.103,20
+TimescaleDB,hypertable,Q3,ms,807.19,1145.716,20
+TimescaleDB,hypertable,Q4,ms,159.782,213.696,20
+TimescaleDB,hypertable,"reports, size",MB,568.435,568.435,1
+TimescaleDB,continuous aggregate,Q3,ms,255.11,383.934,20
+TimescaleDB,continuous aggregate,refresh,s,0.025,0.068,3
+TimescaleDB,continuous aggregate,"view, size",MB,136.004,136.004,1
+TimescaleDB,compressed,Q1,ms,20.199,38.241,20
+TimescaleDB,compressed,Q2,ms,1.574,2.188,20
+TimescaleDB,compressed,Q3,ms,479.803,581.805,20
+TimescaleDB,compressed,Q4,ms,169.272,193.583,20
+TimescaleDB,compressed,"reports, size",MB,39.207,39.207,1

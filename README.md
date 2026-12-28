@@ -3,7 +3,7 @@
 Predicts whether each BIXI Montréal station will be **empty** (no bikes) or **full** (no docks)
 30 minutes from now, served through an API and a live map.
 
-> Work in progress. Status: the pipeline, model, API and live map work on one machine. It is not deployed yet.
+> Work in progress. Status: the pipeline, model, API and live map work on one machine, and the databases are compared. It is not deployed yet.
 
 ## Layout
 
@@ -15,7 +15,7 @@ features/   feature building, shared by training and serving
 models/     training and evaluation
 api/        live predictor (predict.py) and FastAPI service (main.py)
 dashboard/  React + Leaflet map
-bench/      loading and API benchmarks; database benchmark to come  (Phase 5)
+bench/      benchmarks: databases (run.py), loading and API
 tests/
 ```
 
@@ -166,6 +166,59 @@ All scores are in `models/results/`.
 Median of 3 runs of 1,000 requests, on an Apple M1 with 262 stations in the reply (54 KB). The clients ran on
 the same machine, so there is no network time. Run it with `python -m bench.api_latency`.
 
+### Which database?
+
+Four databases, the same 5.4 million station reports and 6.8 million trips, the same questions:
+
+- **Q1:** the latest report of every station
+- **Q2:** one station's reports for one day
+- **Q3:** average bikes per station and hour, for 7 days (166,397 rows)
+- **Q4:** the 10 busiest start stations of one month
+- **Load:** 1 million station reports
+
+| | Q1 | Q2 | Q3 | Q4 | Load | Size of reports |
+| --- | --- | --- | --- | --- | --- | --- |
+| Postgres, no index | 6,999 ms | 114 ms | 957 ms | 307 ms | **0.9 s** | 328 MB |
+| Postgres, BRIN index | 7,245 ms | 16 ms | 505 ms | 308 ms | | 328 MB |
+| Postgres, B-tree index | **8.4 ms** | 2.1 ms | 1,193 ms | 325 ms | 3.5 s | 499 MB |
+| Postgres, materialized view | | | **211 ms** | | | + 72 MB |
+| TimescaleDB, hypertable | 17 ms | 1.8 ms | 807 ms | **160 ms** | 3.3 s | 568 MB |
+| TimescaleDB, continuous aggregate | | | 255 ms | | | + 136 MB |
+| TimescaleDB, compressed | 20 ms | **1.6 ms** | 480 ms | 169 ms | | **39 MB** |
+| InfluxDB 2.7 | 134 ms | 10 ms | 405 ms | | 4.6 s | 85 MB |
+| Redis, one hash per station | 15 ms | | | | | |
+
+![Median time of each query in each database](bench/results/queries.png)
+
+**The choice: Postgres with a B-tree index.** It answers the two questions the live service asks, Q1 and Q2, in under
+10 ms, and it also holds the trips, stations and predictions.
+
+- **TimescaleDB is the next step if the data outgrows the disk.** Compression makes the reports 13 times smaller than
+  in indexed Postgres, with similar speed. It is a Postgres extension, so most of the code would stay the same.
+- **A materialized view and a continuous aggregate read at about the same speed, but update differently.** Postgres builds
+  the whole view again (6.5 s). TimescaleDB rebuilds only the hours that changed (0.02 s for one hour).
+- **InfluxDB** stores reports compactly, but it was slower on Q1 and Q2, and the trips would need a second database.
+- **Redis** is a cache here, not a store. Reading 1,126 hashes was no faster than indexed Postgres, partly because its
+  client turns every reply into Python objects. Storing one finished reply works better: see the cache results above.
+- **An index only helps the right question.** Q3 reads a whole week and Q4 a third of the trips, so Postgres scans the
+  table with or without the B-tree.
+
+How it was measured: each database ran alone in a new Docker container with 4 CPUs and 1 GB of memory, on an Apple M1
+with 8 GB. Postgres and TimescaleDB had the same settings. Times are the median of 20 runs after 3 warm-up runs
+(3 runs for loading), up to the last byte of the answer. The answers were compared, and all databases agreed.
+
+Limits: treat differences under about 25% as noise, because the same Postgres plan varied that much between runs. Q1 uses
+a different query with the B-tree (one lookup per station) than without it (a full scan). All the data fits in or near
+memory, there was one client at a time, and InfluxDB 3 was not tested.
+
+To run it again (about 15 minutes, and 1 GB of disk in `data/bench/`):
+
+```bash
+python -m bench.data && python -m bench.run && python -m bench.plot
+```
+
+The 95th percentiles are in `bench/results/results.csv`.
+
 ## Data quality
 
 Run the checks with `docker compose exec -T db psql -U bixi < sql/quality.sql`. Results on 2026-12-28:
@@ -176,5 +229,3 @@ Run the checks with `docker compose exec -T db psql -U bixi < sql/quality.sql`. 
 - **Unused trips are kept, not deleted.** The view `trips_marked` labels every trip: `both` ends usable by the model, `start only`, `end only`, or `none` (3.6% of trips).
 - **Station reports:** 5.4 million. About 1% show more bikes and docks than the listed capacity.
 - **Weather:** no missing hours since 2023-01-01.
-
-_Still to come: the database benchmark._

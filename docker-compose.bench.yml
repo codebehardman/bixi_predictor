@@ -1,0 +1,62 @@
+# Phase 5: throwaway databases for bench/run.py, separate from the real one in docker-compose.yml.
+# bench/run.py starts them one at a time, and deletes their data when it is done.
+name: bixi_bench
+
+x-limits: &limits
+  cpus: 4
+  mem_limit: 1g
+
+x-postgres: &postgres   # the same settings for both, so only the software differs
+  <<: *limits
+  shm_size: 256mb
+  command: >
+    postgres -c shared_buffers=256MB -c effective_cache_size=768MB -c work_mem=32MB
+    -c maintenance_work_mem=128MB -c max_wal_size=4GB -c random_page_cost=1.1 -c timezone=UTC
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U bench -h 127.0.0.1"]
+    interval: 1s
+    retries: 60
+
+services:
+  postgres:
+    <<: *postgres
+    image: postgres:16
+    environment: { POSTGRES_USER: bench, POSTGRES_PASSWORD: bench }
+    ports: ["127.0.0.1:5433:5432"]
+
+  timescale:
+    <<: *postgres
+    image: timescale/timescaledb:2.32.3-pg16
+    environment: { POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, NO_TS_TUNE: "true" }
+    command: >
+      postgres -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off
+      -c shared_buffers=256MB -c effective_cache_size=768MB -c work_mem=32MB
+      -c maintenance_work_mem=128MB -c max_wal_size=4GB -c random_page_cost=1.1 -c timezone=UTC
+    ports: ["127.0.0.1:5434:5432"]
+
+  influx:
+    <<: *limits
+    image: influxdb:2.7
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: bench
+      DOCKER_INFLUXDB_INIT_PASSWORD: bench-password
+      DOCKER_INFLUXDB_INIT_ORG: bixi
+      DOCKER_INFLUXDB_INIT_BUCKET: bixi
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: bench-token   # only for this local, throwaway container
+      INFLUXD_REPORTING_DISABLED: "true"
+    ports: ["127.0.0.1:8087:8086"]
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 2s
+      retries: 60
+
+  redis:
+    <<: *limits
+    image: redis:7
+    command: redis-server --save ""
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      retries: 30
