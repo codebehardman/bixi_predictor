@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16
+    shm_size: 512mb   # the 64 MB default is too small for parallel work on 39 million trips
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bixi}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bixi_dev}

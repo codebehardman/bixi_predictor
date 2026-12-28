@@ -24,7 +24,8 @@ COPY_SQL = "COPY trips (start_station, end_station, started_at, ended_at) FROM S
 MAP_SQL = """
 INSERT INTO station_map (trip_name, station_id) VALUES (%s, %s)
 ON CONFLICT (trip_name) DO UPDATE SET station_id = EXCLUDED.station_id
-"""
+WHERE station_map.station_id IS NULL
+"""  # keep an existing match, so loading an older season cannot undo it
 
 
 def station_counts(raw: pd.DataFrame) -> pd.Series:
@@ -47,7 +48,11 @@ def usual_locations(counts: list[pd.Series]) -> pd.DataFrame:
 def map_stations(conn: psycopg.Connection, places: pd.DataFrame) -> None:
     rows = conn.execute("SELECT station_id, name, lat, lon FROM stations").fetchall()
     stations = pd.DataFrame(rows, columns=["station_id", "name", "lat", "lon"])
-    links = [(p.name, match_station(p.name, p.lat, p.lon, stations)) for p in places.itertuples(index=False)]
+    # Sorted by name, so two seasons can load at the same time without a deadlock.
+    links = [
+        (p.name, match_station(p.name, p.lat, p.lon, stations))
+        for p in places.sort_values("name").itertuples(index=False)
+    ]
     with conn.cursor() as cur:
         cur.executemany(MAP_SQL, links)
     print(f"station names matched: {sum(sid is not None for _, sid in links)} of {len(links)}")
