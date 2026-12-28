@@ -2,9 +2,11 @@
 
 Run:  python -m models.train all        (8 October to 28 December; the test weeks are winter)
       python -m models.train autumn     (stops before the network shrinks for winter)
+      python -m models.train live       (the model the API uses: every day of data, no test)
 
-Each run splits by time: first 70% of days to train, next 15% to choose settings, last 15% to test.
+Each of the first two runs splits by time: first 70% of days to train, next 15% to choose settings, last 15% to test.
 Results go to models/results/<run>.json and the models to data/model/<run>_<target>.txt.
+The live run copies its number of trees and warning thresholds from the "all" run, so run that first.
 """
 
 from __future__ import annotations
@@ -136,10 +138,39 @@ def run(name: str) -> dict:
     return out
 
 
+def train_live() -> dict:
+    """Fit on every day there is. Its scores are unknown until its stored predictions can be checked."""
+    tested = json.loads((RESULTS / "all.json").read_text())
+    data = pd.read_parquet(DATASET)
+    first, last = data["at"].min(), data["at"].max()
+    fit = data[data["at"].dt.minute % 30 == 0]
+    del data
+    info = {
+        "version": f"{last:%Y-%m-%d}",
+        "trained_on": {"first": first.isoformat(), "last": last.isoformat(), "rows": len(fit)},
+        "targets": {},
+    }
+    for target in TARGETS:
+        trees = tested[target]["trees"]
+        booster = lgb.train(PARAMS, lgb.Dataset(fit[FEATURES], fit[target]), num_boost_round=trees)
+        booster.save_model(DATASET.parent / f"live_{target}.txt")
+        test = tested[target]["models"]["lightgbm"]
+        info["targets"][target] = {
+            "trees": trees,
+            "warn_at": test["transitions"]["threshold"],
+            "earlier_test": {"days": tested["days"]["test"], "all": test["all"], "transitions": test["transitions"]},
+        }
+    (DATASET.parent / "live.json").write_text(json.dumps(info, indent=2) + "\n")
+    return info
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("run", choices=RUNS)
+    parser.add_argument("run", choices=[*RUNS, "live"])
     name = parser.parse_args().run
+    if name == "live":
+        print(json.dumps(train_live(), indent=2))
+        return
     out = run(name)
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / f"{name}.json").write_text(json.dumps(out, indent=2) + "\n")

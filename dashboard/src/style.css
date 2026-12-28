@@ -1,0 +1,218 @@
+:root {
+  --ink: #17211c;
+  --muted: #57635d;
+  --line: #dde3e0;
+  --empty: #b83a08;
+  color-scheme: light;
+  font: 15px/1.45 system-ui, sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.leaflet-container {
+  height: 100dvh;
+  font: inherit;
+}
+
+/* A gray base map keeps the station colors readable. */
+.leaflet-tile-pane {
+  filter: grayscale(1) contrast(0.85) brightness(1.08);
+}
+
+.leaflet-control-attribution {
+  font-size: 11px;
+}
+
+.card {
+  position: fixed;
+  z-index: 1000;
+  left: 16px;
+  width: 280px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.summary {
+  top: 16px;
+}
+
+.station {
+  bottom: 16px;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+figure {
+  margin: 0;
+}
+
+h1 {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+h2 {
+  padding-right: 28px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+h3 {
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.card p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.card p b {
+  color: var(--ink);
+}
+
+.card p.warning {
+  color: var(--empty);
+}
+
+ul {
+  margin: 10px -8px -8px;
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #eef2f0;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--ink);
+}
+
+li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+li button b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+li button[aria-pressed="false"] {
+  opacity: 0.6;
+}
+
+li button[aria-pressed="false"] span {
+  text-decoration: line-through;
+}
+
+.close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 2px;
+}
+
+dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+figure {
+  margin-top: 14px;
+}
+
+figcaption,
+.axis {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+}
+
+figure svg {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+}
+
+figure path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+figure line {
+  stroke: var(--line);
+}
+
+/* On a phone the cards become strips at the top and bottom, and the map stays visible between them. */
+@media (max-width: 640px) {
+  .card {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    padding: 12px;
+  }
+
+  .summary {
+    top: 8px;
+  }
+
+  .station {
+    bottom: 24px;
+  }
+
+  .summary ul {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  li button {
+    gap: 6px;
+    font-size: 13px;
+  }
+}

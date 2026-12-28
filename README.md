@@ -3,19 +3,19 @@
 Predicts whether each BIXI Montréal station will be **empty** (no bikes) or **full** (no docks)
 30 minutes from now, served through an API and a live map.
 
-> Work in progress. Status: the data pipeline and the model work. The API and map come next.
+> Work in progress. Status: the pipeline, model, API and live map work on one machine. It is not deployed yet.
 
 ## Layout
 
 ```
 collector/  GBFS poller (poll.py) and health check (health.py)
 ingest/     trip, snapshot and weather loaders; shared cleaning in clean.py
-sql/        schema (001_schema.sql, auto-applied on first `docker compose up`), practice queries, quality checks and usual flow (flow.sql)
+sql/        schema (001_schema.sql, auto-applied on first `docker compose up`), practice queries, quality checks, usual flow (flow.sql) and stored predictions
 features/   feature building, shared by training and serving
 models/     training and evaluation
-api/        FastAPI service                                      (Phase 4)
-dashboard/  React + Leaflet map                                  (Phase 4)
-bench/      database benchmark                                   (Phase 5)
+api/        live predictor (predict.py) and FastAPI service (main.py)
+dashboard/  React + Leaflet map
+bench/      loading and API benchmarks; database benchmark to come  (Phase 5)
 tests/
 ```
 
@@ -42,6 +42,32 @@ python -m models.train autumn
 python -m models.train all
 python -m models.plot
 ```
+
+## Run the live map
+
+First build the model as above, then train the live version on all the data with `python -m models.train live`.
+Then start the database and cache, build the page, and run three programs, each in its own terminal:
+
+```bash
+docker compose up -d db redis
+docker compose exec -T db psql -U bixi < sql/002_predictions.sql   # once
+(cd dashboard && npm install && npm run build)
+
+python -m collector.poll        # saves a snapshot every 2 minutes
+python -m api.predict           # predicts every station when a snapshot arrives
+uvicorn api.main:app            # http://localhost:8000
+```
+
+The first hour of predictions has no full trend history, unless `data/snapshots/` already holds the last hour.
+
+| Address | Returns |
+| --- | --- |
+| `/` | the map |
+| `/stations` | every open station with its chance of being empty or full in 30 minutes |
+| `/stations/{id}` | one station and its last 3 hours (`?hours=` up to 24) |
+| `/model` | what the live model was trained on, its warning levels and its test scores |
+| `/health` | 200 if the newest prediction is under 10 minutes old, otherwise 503 |
+| `/docs` | generated API documentation |
 
 Snapshots collected elsewhere (e.g. the GCP collector) can be copied into `data/snapshots/`;
 the loader skips files it has already loaded. To copy them automatically, set `BIXI_SNAPSHOT_SOURCE`
@@ -127,6 +153,18 @@ Limits to know about:
 - 25 stations in Sherbrooke are left out, because the weather used is Montréal's.
 
 All scores are in `models/results/`.
+
+### Redis cache on `/stations`
+
+| | p50 | p95 | Requests per second |
+| --- | --- | --- | --- |
+| No cache, 1 client | 8.3 ms | 11.0 ms | 116 |
+| Redis, 1 client | 1.9 ms | 4.0 ms | 444 |
+| No cache, 8 clients | 38.5 ms | 55.9 ms | 205 |
+| Redis, 8 clients | 5.0 ms | 10.7 ms | 1,358 |
+
+Median of 3 runs of 1,000 requests, on an Apple M1 with 262 stations in the reply (54 KB). The clients ran on
+the same machine, so there is no network time. Run it with `python -m bench.api_latency`.
 
 ## Data quality
 

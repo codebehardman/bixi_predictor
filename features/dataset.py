@@ -27,12 +27,18 @@ def read_table(conn, query: str) -> pd.DataFrame:
         return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
 
 
-def load_context() -> tuple[pd.DataFrame, pd.DataFrame, UsualFlow]:
-    """Stations, weather and usual flow: everything add_features needs besides station states."""
+def load_context(months: list[int] | None = None) -> tuple[pd.DataFrame, pd.DataFrame, UsualFlow]:
+    """Stations, weather and usual flow: everything add_features needs besides station states.
+
+    The live service asks for the flow of the current month only, which is much smaller.
+    """
+    which = f"WHERE month IN ({', '.join(str(int(m)) for m in months)})" if months else ""
     with connect() as conn:
         stations = read_table(conn, "SELECT station_id, lat, lon FROM stations")
         weather = read_table(conn, "SELECT observed_at, temp_c, precip_mm, wind_kmh FROM weather_hourly")
-        flow = read_table(conn, "SELECT station_id, month, weekend, slot, departures, arrivals FROM station_flow")
+        flow = read_table(
+            conn, f"SELECT station_id, month, weekend, slot, departures, arrivals FROM station_flow {which}"
+        )
     weather["observed_at"] = pd.to_datetime(weather["observed_at"], utc=True)
     return stations, weather, UsualFlow(flow)
 
