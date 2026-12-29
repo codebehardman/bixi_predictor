@@ -17,7 +17,7 @@ import pandas as pd
 
 from features.build import FEATURES, HORIZON_STEPS, STEP, TARGETS, add_features, add_labels
 from features.dataset import HISTORY, load_context
-from features.grid import build_grid
+from features.grid import SNAPSHOTS, build_grid
 from ingest.clean import MONTREAL_TZ
 from models import live
 from models.evaluate import best_threshold, scores
@@ -59,6 +59,11 @@ def main() -> None:
         print("The current model has already seen part of the last week, so a fair test is not possible yet.")
         if not dry_run:
             return
+
+    first = min((int(p.name.split(".")[0]) for p in SNAPSHOTS.glob("*.json.gz")), default=now.timestamp())
+    if first > (valid_from - WEEK).timestamp():
+        print("At least 3 weeks of snapshots are needed, so there is nothing to train on yet.")
+        return
 
     grid = build_grid(since=train_from)
     months = sorted(set(grid["at"].dt.tz_convert(MONTREAL_TZ).dt.month))

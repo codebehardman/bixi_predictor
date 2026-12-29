@@ -3,7 +3,7 @@
 Predicts whether each BIXI Montréal station will be **empty** (no bikes) or **full** (no docks)
 30 minutes from now, served through an API and a live map.
 
-> Work in progress. Status: the full service runs on one computer. A version of the map without a server is ready for GitHub Pages.
+> The live map runs in your browser: **https://codebehardman.github.io/bixi_predictor/**
 
 ## Layout
 
@@ -21,45 +21,23 @@ docs/       how to put it on a server (deploy.md)
 tests/
 ```
 
-## Quick start
+## Run it on your computer
+
+You need Python 3.12 or newer (tested with 3.14), Node.js, and Docker Desktop, which must be running. Everything together takes about
+2 GB of disk space.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-cp .env.example .env
-docker compose up -d db                # Postgres 16 on localhost:5432
-python -m collector.poll               # collect snapshots into data/snapshots/
-python -m collector.health             # snapshots in the last 24h + longest gap
-python -m ingest.run                   # load new stations, snapshots and weather (safe to repeat)
-python -m ingest.load_trips data/trips/2023.zip data/trips/2024.zip data/trips/2025.zip   # from bixi.com/en/open-data
-pytest && ruff check .
-```
-
-To rebuild the model and its results (about 15 minutes on an Apple M1):
-
-```bash
-docker compose exec -T db psql -U bixi < sql/flow.sql   # usual trips per station, from past seasons
-python -m features.grid                # station states every 10 minutes
-python -m features.dataset             # features and labels
-python -m models.train autumn
-python -m models.train all
-python -m models.plot
-```
-
-## Run the live map
-
-First build the model as above, then train the live version on all the data with `python -m models.train live`.
-Then, with Docker running:
-
-```bash
+git clone https://github.com/codebehardman/bixi_predictor.git && cd bixi_predictor
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 python -m jobs.local            # http://localhost:8000, Ctrl-C stops it
 ```
 
-It starts Postgres and Redis, builds the page if it changed, and runs four programs: `collector.poll` (saves a
-snapshot every 2 minutes), `api.predict` (predicts every station when a snapshot arrives), `jobs.schedule` (updates the
+The first start downloads the trained model (21 MB) and builds the page. Then four programs run: `collector.poll` (saves
+a snapshot every 2 minutes), `api.predict` (predicts every station when a snapshot arrives), `jobs.schedule` (updates the
 data, scores old predictions, retrains) and the API. On the map you can search for a station, and names appear when you
-zoom in.
+zoom in. The first hour of predictions has no full trend history.
 
-The first hour of predictions has no full trend history, unless `data/snapshots/` already holds the last hour.
+To remove it, run `docker compose down -v`, which also deletes its database, and then delete the folder.
 
 | Address | Returns |
 | --- | --- |
@@ -69,6 +47,30 @@ The first hour of predictions has no full trend history, unless `data/snapshots/
 | `/model` | what the live model was trained on, its warning levels and its test scores |
 | `/health` | 200 if the newest prediction is under 10 minutes old, otherwise 503 |
 | `/docs` | generated API documentation |
+
+## Rebuild the model
+
+The snapshots since October 2026 cannot be downloaded from BIXI, so they are kept in this repository's
+[releases](https://github.com/codebehardman/bixi_predictor/releases) (660 MB). The trip files are on BIXI's
+[open data page](https://bixi.com/en/open-data). This needs about 12 GB of disk space.
+
+```bash
+mkdir -p data && curl -L https://github.com/codebehardman/bixi_predictor/releases/download/data-2026-12-28/snapshots-2026-12-28.tar | tar -x -C data
+docker compose up -d --wait db
+python -m ingest.run                   # stations, snapshots and weather (safe to repeat)
+python -m ingest.load_trips data/trips/2023.zip data/trips/2024.zip data/trips/2025.zip
+docker compose exec -T db psql -U bixi < sql/flow.sql   # usual trips per station, from past seasons
+python -m features.grid                # station states every 10 minutes
+python -m features.dataset             # features and labels
+python -m models.train autumn
+python -m models.train all
+python -m models.plot
+python -m models.train live            # the model that serves, trained on all the data
+pytest && ruff check .
+```
+
+The steps from `flow.sql` on take about 15 minutes on an Apple M1. Do not run `flow.sql` without the trips: it replaces the
+usual trips with an empty table.
 
 Snapshots collected elsewhere (e.g. the GCP collector) can be copied into `data/snapshots/`;
 the loader skips files it has already loaded. To copy them automatically, set `BIXI_SNAPSHOT_SOURCE`

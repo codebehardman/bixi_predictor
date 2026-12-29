@@ -1,11 +1,16 @@
+import hashlib
+import io
 import os
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pandas as pd
+import pytest
 
 from jobs.local import page_is_old
 from jobs.schedule import is_due
 from jobs.score import add_outcomes, score
+from jobs.starter import unpack
 
 T0 = pd.Timestamp("2026-12-20 12:00", tz="UTC")
 
@@ -68,3 +73,15 @@ def test_the_page_is_built_again_only_after_a_change(tmp_path):
     assert page_is_old(tmp_path)
     page.unlink()
     assert page_is_old(tmp_path)
+
+
+def test_the_starter_is_unpacked_only_if_it_is_the_expected_file(tmp_path):
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr("model/live.json", "{}")
+    content = packed.getvalue()
+    with pytest.raises(ValueError):
+        unpack(content + b"x", hashlib.sha256(content).hexdigest(), tmp_path)
+    assert not list(tmp_path.iterdir())
+    unpack(content, hashlib.sha256(content).hexdigest(), tmp_path)
+    assert (tmp_path / "model/live.json").read_text() == "{}"

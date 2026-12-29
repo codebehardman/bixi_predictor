@@ -2,7 +2,7 @@
 
 Run:  python -m jobs.local      (Ctrl-C stops it)
 
-Needs Docker running, a trained model in data/model/, and npm to build the map.
+Needs Docker running, and npm to build the map. The first start downloads the trained model.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
+from jobs import starter
 from models.live import INFO
 
 PORT = 8000
@@ -81,14 +82,15 @@ def stop(running: dict[str, subprocess.Popen]) -> None:
 
 
 def main() -> None:
-    if not INFO.exists():
-        sys.exit("There is no trained model yet. The README explains how to build it.")
     if port_in_use(PORT):
         sys.exit(f"Port {PORT} is in use. The service may already be running: {URL}")
     if subprocess.run(["docker", "info"], capture_output=True).returncode:
         sys.exit("Docker is not running. Start Docker Desktop, wait a minute, and try again.")
+    if not INFO.exists():
+        starter.download()
     run("docker", "compose", "up", "-d", "--wait", "db", "redis")
     run(sys.executable, "-m", "jobs.migrate")
+    starter.restore()
     if page_is_old(DASHBOARD):
         run("npm", "ci", cwd="dashboard")
         run("npm", "run", "build", cwd="dashboard")
