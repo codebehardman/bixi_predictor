@@ -20,7 +20,10 @@ DATA = pathlib.Path("data")
 def main() -> None:
     source = os.environ.get("BIXI_SNAPSHOT_SOURCE")
     if source:
-        subprocess.run(["rsync", "-a", "--partial", source, f"{DATA}/"], check=True)
+        # Only these folders: the server's data/ also holds its own model, which must not replace the one here.
+        for folder in ("snapshots", "station_info", "backups"):
+            command = ["rsync", "-a", "--partial", f"{source.rstrip('/')}/{folder}", f"{DATA}/"]
+            subprocess.run(command, check=folder != "backups")  # the backups exist only on the full server
     print(f"stations: {load_stations.load_dir(DATA / 'station_info'):,}")
     print(f"new station reports: {load_snapshots.load_dir(DATA / 'snapshots'):,}")
     print(f"weather hours added: {load_weather.load():,}")

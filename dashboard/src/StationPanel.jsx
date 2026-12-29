@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { getStation } from "#source";
+
 const time = (iso) =>
   new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" });
 const percent = (p) => (p > 0 && p < 0.01 ? "under 1%" : `${Math.round(p * 100)}%`);
@@ -13,8 +15,7 @@ export default function StationPanel({ id, updated, onClose }) {
     let current = true; // ignore a slow reply for a station that is no longer selected
     setStation((s) => (s?.id === id ? s : null));
     setFailed(false);
-    fetch(`/stations/${encodeURIComponent(id)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    getStation(id)
       .then((s) => current && setStation(s))
       .catch(() => current && setFailed(true));
     return () => {

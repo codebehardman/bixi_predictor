@@ -19,23 +19,28 @@ import lightgbm as lgb
 import pandas as pd
 
 from features.build import FEATURES, TARGETS, add_features
-from features.dataset import DATASET, load_context
+from features.dataset import load_context
 from features.grid import SNAPSHOTS, STEP_S, read_slot
 from ingest import load_stations, load_weather
 from ingest.clean import MONTREAL_TZ
 from ingest.db import connect
+from models import live
 
-MODEL_DIR = DATASET.parent
 INFO_DIR = SNAPSHOTS.parent / "station_info"
 HISTORY_STEPS = 6  # the longest trend looks back 60 minutes
 CHECK_S = 10
-REFRESH_S = 3600
+HOUR_S = 3600
 MAX_AGE_S = 600  # an older snapshot no longer describes "now"
 INSERT = """
 INSERT INTO predictions
   (station_id, predicted_at, bikes, ebikes, docks, empty_prob, full_prob, model_version)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
+"""
+
+REGISTER = """
+INSERT INTO model_versions (version, info) VALUES (%s, %s)
+ON CONFLICT (version) DO UPDATE SET info = EXCLUDED.info
 """
 
 log = logging.getLogger("predict")
@@ -52,6 +57,11 @@ def recent_slots(times: list[int], now_s: int) -> dict[int, int]:
     return slots
 
 
+def refresh_due(refreshed_s: float, now_s: float) -> bool:
+    """True once a new hour begins, because the weather is stored by the hour."""
+    return now_s // HOUR_S != refreshed_s // HOUR_S
+
+
 def refresh_context():
     """Bring weather and station details up to date, then load what the features need."""
     try:
@@ -62,6 +72,16 @@ def refresh_context():
     now = pd.Timestamp.now(MONTREAL_TZ)
     # Two hours ahead, so the usual flow of a new month is ready before the month begins.
     return load_context(months=sorted({now.month, (now + pd.Timedelta(hours=2)).month}))
+
+
+def load_model() -> tuple[str, dict[str, lgb.Booster]]:
+    """Load the live model, and record its warning levels so its predictions can be scored later."""
+    info = live.load_info()
+    boosters = live.load_boosters(info["version"])
+    with connect() as conn:
+        conn.execute(REGISTER, (info["version"], json.dumps(info)))
+    log.info("using model %s", info["version"])
+    return info["version"], boosters
 
 
 def predict(grid: pd.DataFrame, context: tuple, boosters: dict[str, lgb.Booster]) -> pd.DataFrame:
@@ -89,14 +109,18 @@ def main() -> None:
     once = parser.parse_args().once
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    version = json.loads((MODEL_DIR / "live.json").read_text())["version"]
-    boosters = {t: lgb.Booster(model_file=MODEL_DIR / f"live_{t}.txt") for t in TARGETS}
     context, refreshed, last = None, 0.0, None
+    model_changed = folder_changed = None
     while True:
         try:
-            if time.time() - refreshed > REFRESH_S:
+            if (changed := live.INFO.stat().st_mtime_ns) != model_changed:  # retraining replaced the model
+                version, boosters = load_model()
+                model_changed = changed
+            if refresh_due(refreshed, time.time()):
                 context, refreshed = refresh_context(), time.time()
-            times = [int(p.name.split(".")[0]) for p in SNAPSHOTS.glob("*.json.gz")]
+            if (changed := SNAPSHOTS.stat().st_mtime_ns) != folder_changed:  # listing the whole folder is slow
+                times = [int(p.name.split(".")[0]) for p in SNAPSHOTS.glob("*.json.gz")]
+                folder_changed = changed
             newest = max(times, default=0)
             if newest != last and time.time() - newest <= MAX_AGE_S:
                 started = time.perf_counter()

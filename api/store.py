@@ -28,6 +28,13 @@ ORDER BY predicted_at
 """
 
 
+SCORES = """
+SELECT day, target, model_version, predictions, happened, pr_auc, pr_auc_same_as_now, brier,
+       changes, warnings, warnings_right
+FROM live_scores WHERE day > current_date - 15 ORDER BY day DESC, target
+"""
+
+
 def fetch(query: str, params: tuple = ()) -> list[dict]:
     with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(query, params).fetchall()
@@ -43,6 +50,10 @@ def station(station_id: str) -> dict | None:
 
 def history(station_id: str, hours: int) -> list[dict]:
     return fetch(HISTORY, (station_id, hours))
+
+
+def recent_scores() -> list[dict]:
+    return fetch(SCORES)
 
 
 def last_prediction_at() -> datetime | None:

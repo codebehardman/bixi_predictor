@@ -26,6 +26,7 @@ from sklearn.preprocessing import StandardScaler
 from features.build import FEATURES, HORIZON_STEPS, STEP, TARGETS
 from features.dataset import DATASET
 from ingest.clean import MONTREAL_TZ
+from models import live
 from models.evaluate import best_threshold, gain_interval, scores
 
 RUNS = {"all": ("2026-10-09", "2026-12-28"), "autumn": ("2026-10-09", "2026-11-16")}  # end day not included
@@ -150,17 +151,17 @@ def train_live() -> dict:
         "trained_on": {"first": first.isoformat(), "last": last.isoformat(), "rows": len(fit)},
         "targets": {},
     }
+    boosters = {}
     for target in TARGETS:
         trees = tested[target]["trees"]
-        booster = lgb.train(PARAMS, lgb.Dataset(fit[FEATURES], fit[target]), num_boost_round=trees)
-        booster.save_model(DATASET.parent / f"live_{target}.txt")
+        boosters[target] = lgb.train(PARAMS, lgb.Dataset(fit[FEATURES], fit[target]), num_boost_round=trees)
         test = tested[target]["models"]["lightgbm"]
         info["targets"][target] = {
             "trees": trees,
             "warn_at": test["transitions"]["threshold"],
             "earlier_test": {"days": tested["days"]["test"], "all": test["all"], "transitions": test["transitions"]},
         }
-    (DATASET.parent / "live.json").write_text(json.dumps(info, indent=2) + "\n")
+    live.save(info, boosters)
     return info
 
 

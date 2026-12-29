@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import pathlib
 from concurrent.futures import ProcessPoolExecutor
 
@@ -60,14 +61,19 @@ def read_slot(item: tuple[int, int]) -> pd.DataFrame:
     return frame.astype({"bikes": "int16", "ebikes": "int16", "docks": "int16", "report_age_min": "float32"})
 
 
-def main() -> None:
+def build_grid(since: pd.Timestamp | None = None) -> pd.DataFrame:
+    first = since.timestamp() if since is not None else 0
     times = [int(p.name.split(".")[0]) for p in SNAPSHOTS.glob("*.json.gz")]
-    slots = pick_snapshots(times)
-    with ProcessPoolExecutor(max_workers=4) as pool:
-        grid = pd.concat(pool.map(read_slot, slots.items(), chunksize=100), ignore_index=True)
+    slots = pick_snapshots([t for t in times if t >= first])
+    with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        return pd.concat(pool.map(read_slot, slots.items(), chunksize=100), ignore_index=True)
+
+
+def main() -> None:
+    grid = build_grid()
     GRID.parent.mkdir(parents=True, exist_ok=True)
     grid.to_parquet(GRID)
-    print(f"{len(grid):,} rows, {len(slots):,} grid times, {grid['station_id'].nunique():,} stations")
+    print(f"{len(grid):,} rows, {grid['at'].nunique():,} grid times, {grid['station_id'].nunique():,} stations")
 
 
 if __name__ == "__main__":

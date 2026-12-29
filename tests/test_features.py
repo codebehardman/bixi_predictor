@@ -56,6 +56,12 @@ def test_trends_flow_and_time():
     assert (first.temp_c, last.temp_c) == (1.0, 2.0)
 
 
+def test_missing_flow_is_unknown_not_an_error():
+    empty = pd.DataFrame(columns=["station_id", "month", "weekend", "slot", "departures", "arrivals"])
+    df = add_features(make_grid([5, 4]), STATIONS, WEATHER, UsualFlow(empty))
+    assert df["usual_net_30"].isna().all()
+
+
 def test_thanksgiving_is_a_holiday():
     grid = make_grid([5]).assign(at=pd.Timestamp("2026-10-12 12:00", tz="UTC"))
     assert features(grid)["is_holiday"].item() == 1

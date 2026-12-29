@@ -5,7 +5,7 @@ import redis
 from fastapi.testclient import TestClient
 
 from api import main, store
-from api.predict import recent_slots
+from api.predict import recent_slots, refresh_due
 
 INFO = {"targets": {"empty_in_30": {"warn_at": 0.15}, "full_in_30": {"warn_at": 0.20}}, "version": "test"}
 
@@ -50,6 +50,7 @@ def api(monkeypatch):
     monkeypatch.setattr(store, "station", lambda i: place | {"capacity": 10} if i == "a" else None)
     monkeypatch.setattr(store, "history", lambda i, hours: [row() | {"at": at}])
     monkeypatch.setattr(store, "last_prediction_at", lambda: at)
+    monkeypatch.setattr(store, "recent_scores", lambda: [])
     return TestClient(main.app)  # without "with", so the real connection pool stays closed
 
 
@@ -92,7 +93,7 @@ def test_a_station_out_of_the_feed_has_no_current_state(api, monkeypatch):
 
 
 def test_model(api):
-    assert api.get("/model").json() == INFO
+    assert api.get("/model").json() == INFO | {"live_scores": []}
 
 
 def test_health_fails_when_predictions_stop(api, monkeypatch):
@@ -123,6 +124,12 @@ def test_health_fails_when_the_database_is_down(api, monkeypatch):
 )
 def test_status(change, expected):
     assert main.status(row(**change), 0.15, 0.20) == expected
+
+
+def test_weather_is_refreshed_when_a_new_hour_begins():
+    assert refresh_due(0, 7205)  # first round
+    assert not refresh_due(7205, 10799)
+    assert refresh_due(10799, 10800)
 
 
 def test_recent_slots_skip_gaps_and_never_use_later_snapshots():

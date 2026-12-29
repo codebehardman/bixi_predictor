@@ -3,7 +3,7 @@
 Predicts whether each BIXI Montréal station will be **empty** (no bikes) or **full** (no docks)
 30 minutes from now, served through an API and a live map.
 
-> Work in progress. Status: the pipeline, model, API and live map work on one machine, and the databases are compared. It is not deployed yet.
+> Work in progress. Status: the full service runs on one computer. A version of the map without a server is ready for GitHub Pages.
 
 ## Layout
 
@@ -14,8 +14,10 @@ sql/        schema (001_schema.sql, auto-applied on first `docker compose up`), 
 features/   feature building, shared by training and serving
 models/     training and evaluation
 api/        live predictor (predict.py) and FastAPI service (main.py)
-dashboard/  React + Leaflet map
+dashboard/  React + Leaflet map; src/browser/ runs the model in the page, for the version without a server
 bench/      benchmarks: databases (run.py), loading and API
+jobs/       scheduled work: hourly update, daily scores, weekly retraining (Phase 6)
+docs/       how to put it on a server (deploy.md)
 tests/
 ```
 
@@ -46,17 +48,16 @@ python -m models.plot
 ## Run the live map
 
 First build the model as above, then train the live version on all the data with `python -m models.train live`.
-Then start the database and cache, build the page, and run three programs, each in its own terminal:
+Then, with Docker running:
 
 ```bash
-docker compose up -d db redis
-docker compose exec -T db psql -U bixi < sql/002_predictions.sql   # once
-(cd dashboard && npm install && npm run build)
-
-python -m collector.poll        # saves a snapshot every 2 minutes
-python -m api.predict           # predicts every station when a snapshot arrives
-uvicorn api.main:app            # http://localhost:8000
+python -m jobs.local            # http://localhost:8000, Ctrl-C stops it
 ```
+
+It starts Postgres and Redis, builds the page if it changed, and runs four programs: `collector.poll` (saves a
+snapshot every 2 minutes), `api.predict` (predicts every station when a snapshot arrives), `jobs.schedule` (updates the
+data, scores old predictions, retrains) and the API. On the map you can search for a station, and names appear when you
+zoom in.
 
 The first hour of predictions has no full trend history, unless `data/snapshots/` already holds the last hour.
 
@@ -153,6 +154,46 @@ Limits to know about:
 - 25 stations in Sherbrooke are left out, because the weather used is Montréal's.
 
 All scores are in `models/results/`.
+
+## The public map, without a server
+
+The same map can run as a plain web page on GitHub Pages, which is free. The page reads the live BIXI and weather feeds,
+builds the features and runs the LightGBM model in the visitor's browser. The first visit downloads 0.9 MB in winter and
+about 1.6 MB in summer.
+
+- **It gives the same answers as Python.** `models/export_web.py` writes 120 real examples with Python's features and
+  chances, and `npm test` fails if the JavaScript differs.
+- **It starts without the last hour.** The page does not know the past bike counts until it has been open for a while.
+  Without them the scores fall a little:
+
+| PR-AUC, all cases | Empty, autumn | Empty, winter | Full, autumn | Full, winter |
+| --- | --- | --- | --- | --- |
+| With the last hour | 0.850 | 0.871 | 0.673 | 0.723 |
+| Without it | 0.845 | 0.868 | 0.669 | 0.705 |
+
+- **Its model does not retrain by itself.** After training a new live model, run `python -m models.export_web` and commit
+  `dashboard/public/model/` and `dashboard/test/parity.json`.
+
+To try it: `cd dashboard && npm run build:pages && npx vite preview --mode pages`. A push to `main` publishes it, once
+the repository settings have **Pages, Source, GitHub Actions**.
+
+## On a server
+
+`docker-compose.prod.yml` runs the whole service on one machine. [docs/deploy.md](docs/deploy.md) has the steps.
+
+| Program | What it does |
+| --- | --- |
+| collector, predictor, api | the same three programs as above |
+| scheduler | every hour, loads new data and scores finished days; every week, retrains |
+| backup | saves the database every day and keeps 7 days |
+| caddy | HTTPS, and the only part that can be reached from outside |
+
+- **Scores from real use:** each day's predictions are compared with what happened 30 minutes later. `/model` shows the
+  last 14 days. Single predictions are deleted after 30 days, and the scores are kept.
+- **Retraining:** a new model learns from recent weeks and is tested against the current one on the newest week, which
+  neither has seen. It takes over only if its average PR-AUC is higher.
+- **Every push** runs the tests, including the SQL against a real Postgres. A push to `main` also publishes the
+  public map and the image, and updates the server if there is one.
 
 ### Redis cache on `/stations`
 

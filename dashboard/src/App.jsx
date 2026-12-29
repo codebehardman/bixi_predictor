@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { CircleMarker, MapContainer, TileLayer } from "react-leaflet";
+import { CircleMarker, MapContainer, TileLayer, ZoomControl } from "react-leaflet";
 
+import { getStations } from "#source";
+
+import Labels from "./Labels.jsx";
+import Search from "./Search.jsx";
 import StationPanel from "./StationPanel.jsx";
 import { STATUSES } from "./statuses.js";
 
 const MONTREAL = [45.515, -73.585];
+const CLOSE_ZOOM = 16;
 const RELOAD_MS = 60_000;
 const STALE_MIN = 10;
 
@@ -14,14 +19,14 @@ export default function App() {
   const [hidden, setHidden] = useState([]);
   const [selected, setSelected] = useState(null);
   const [now, setNow] = useState(Date.now());
+  const [map, setMap] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const reply = await fetch("/stations");
-      if (!reply.ok) throw new Error(reply.status);
-      setData(await reply.json());
+      setData(await getStations());
       setFailed(false);
-    } catch {
+    } catch (error) {
+      console.error(error);
       setFailed(true); // keep the last map on screen
     }
     setNow(Date.now());
@@ -43,15 +48,23 @@ export default function App() {
     .filter((key) => !hidden.includes(key))
     .flatMap((key) => stations.filter((s) => s.status === key));
 
+  const find = (station) => {
+    setHidden((h) => h.filter((k) => k !== station.status)); // or the station found could be invisible
+    setSelected(station.id);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    map?.flyTo([station.lat, station.lon], Math.max(map.getZoom(), CLOSE_ZOOM), { duration: 0.8, animate: !still });
+  };
+
   const chosen = stations.find((s) => s.id === selected);
 
   return (
     <>
-      <MapContainer center={MONTREAL} zoom={13} preferCanvas zoomControl={false}>
+      <MapContainer ref={setMap} center={MONTREAL} zoom={13} preferCanvas zoomControl={false}>
+        <ZoomControl position="topright" />
         <TileLayer
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Data: <a href="https://bixi.com/en/open-data">BIXI Montréal</a>, <a href="https://open-meteo.com">Open-Meteo</a>'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Data: <a href="https://bixi.com/en/open-data">BIXI Montréal</a>, <a href="https://open-meteo.com">Open-Meteo</a> · <a href="https://github.com/codebehardman/bixi_predictor">Code</a>'
         />
         {drawn.map((s) => (
           <CircleMarker
@@ -72,12 +85,15 @@ export default function App() {
             interactive={false}
           />
         )}
+        {/* The ones that need attention get their label first when there is not room for all. */}
+        <Labels stations={drawn.toReversed()} first={selected} />
       </MapContainer>
 
       <section className="card summary">
         <h1>BIXI in 30 minutes</h1>
         <Freshness data={data} failed={failed} now={now} />
-        <ul>
+        <Search stations={stations} onPick={find} />
+        <ul className="legend">
           {Object.entries(STATUSES).map(([key, { label, marker }]) => (
             <li key={key}>
               <button aria-pressed={!hidden.includes(key)} onClick={() => toggle(key)}>
@@ -98,7 +114,7 @@ export default function App() {
 }
 
 function Freshness({ data, failed, now }) {
-  if (!data) return <p>{failed ? "Can't reach the server. Trying again." : "Loading stations…"}</p>;
+  if (!data) return <p>{failed ? "Can't get live data. Trying again." : "Loading stations…"}</p>;
   if (!data.predicted_at) return <p className="warning">No predictions yet.</p>;
   const minutes = Math.max(0, Math.round((now - new Date(data.predicted_at)) / 60_000));
   if (failed || minutes >= STALE_MIN)

@@ -1,0 +1,18 @@
+# Check the public site about every 30 minutes. GitHub sends an email when a run fails.
+# Skipped until the SITE_URL variable is set. GitHub pauses scheduled runs after 60 days without a commit.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  health:
+    if: vars.SITE_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl --fail-with-body --silent --show-error --max-time 20 --retry 3 --retry-all-errors "$SITE_URL/health"
+        env: { SITE_URL: "${{ vars.SITE_URL }}" }

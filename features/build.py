@@ -41,8 +41,8 @@ class UsualFlow:
 
     def __init__(self, flow: pd.DataFrame):
         self.stations = pd.Index(sorted(flow["station_id"].unique()))
-        s, m = self.stations.get_indexer(flow["station_id"]), flow["month"].to_numpy() - 1
-        w, slot = flow["weekend"].to_numpy(dtype=int), flow["slot"].to_numpy()
+        s, m = self.stations.get_indexer(flow["station_id"]), flow["month"].to_numpy(dtype=int) - 1
+        w, slot = flow["weekend"].to_numpy(dtype=int), flow["slot"].to_numpy(dtype=int)
         seen = np.zeros((len(self.stations), 12, 2), dtype=bool)
         seen[s, m, w] = True
         self.next_30 = {}
@@ -53,6 +53,8 @@ class UsualFlow:
             self.next_30[name] = sum(np.roll(usual, -k, axis=3) for k in range(HORIZON_STEPS))
 
     def lookup(self, name: str, station_id: pd.Series, local: pd.Series) -> np.ndarray:
+        if self.stations.empty:  # a server without the station_flow table: unknown for every station
+            return np.full(len(station_id), np.nan, dtype="float32")
         s = self.stations.get_indexer(station_id)
         slot = local.dt.hour * 6 + local.dt.minute // 10
         values = self.next_30[name][s, local.dt.month - 1, (local.dt.weekday >= 5).astype(int), slot]

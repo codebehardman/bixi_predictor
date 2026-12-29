@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api import store
 
-MODEL_INFO = pathlib.Path("data/model/live.json")
+MODEL_INFO = pathlib.Path("data/model/live.json")  # not models.live, which would load LightGBM here
 DASHBOARD = pathlib.Path("dashboard/dist")
 CACHE_KEY = "stations"
 CACHE_SECONDS = int(os.environ.get("BIXI_CACHE_SECONDS", "60"))
@@ -44,7 +44,7 @@ app = FastAPI(title="BIXI station predictor", lifespan=lifespan)
 
 
 def model_info() -> dict:
-    return json.loads(MODEL_INFO.read_text())
+    return json.loads(MODEL_INFO.read_text())  # read each time, because retraining replaces it
 
 
 def status(row: dict, warn_empty: float, warn_full: float) -> str:
@@ -114,8 +114,8 @@ def station(station_id: str, hours: int = Query(3, ge=1, le=24)) -> dict:
 
 @app.get("/model")
 def model() -> dict:
-    """What the live model was trained on, its warning levels, and how it scored in testing."""
-    return model_info()
+    """What the live model was trained on, how it scored in testing, and how it did on each recent day."""
+    return model_info() | {"live_scores": store.recent_scores()}
 
 
 @app.get("/health")
